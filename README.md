@@ -1,10 +1,15 @@
 <div align="center">
 
-# Qutm
+# Qutm · Visual Layouts
+
+[How visual matching works](VISUAL_MATCHING.md) · [Fork source](https://github.com/gxh2932/qutm)
+
+This fork adds optional local landmark matching to Qutm 0.9.6 on Linux Steam. Build from this repository for the feature. The upstream links below refer to the original Qutm.
+
 
 **Quest Tracker Improved - a Path of Exile 2 overlay**
 
-[Download](https://github.com/Vyary/qutm/releases/latest) · [Website](https://qutm.app) · [Changelog](https://qutm.app/changelog) · [Discord](https://discord.com/invite/TfpK2fnCmF) · [Patreon](https://patreon.com/qutm) · [Issues](https://github.com/Vyary/qutm/issues)
+[Upstream download](https://github.com/Vyary/qutm/releases/latest) · [Website](https://qutm.app) · [Changelog](https://qutm.app/changelog) · [Discord](https://discord.com/invite/TfpK2fnCmF) · [Patreon](https://patreon.com/qutm) · [Issues](https://github.com/Vyary/qutm/issues)
 
 </div>
 
@@ -36,7 +41,7 @@ Qutm is built to be **simple and lightweight**, with **Linux & Windows as a main
 
 All shortcuts can be changed in Settings.
 
-## Install
+## Install the original Qutm
 
 Download the latest version from the [Releases page](https://github.com/Vyary/qutm/releases/latest), run it, and follow the quick setup.
 
@@ -56,7 +61,7 @@ Linux is the main focus. Windows and macOS builds are also available, and compat
 
 Qutm reads `Client.txt` to show or hide the overlay and track your current zone. When you press the price-check or inventory-scan shortcut, it sends a single `Ctrl+C` to the focused window and reads the clipboard once for the hovered item. The only other synthetic input is `Alt+Tab`, used when you click the overlay to return to the game.
 
-Qutm does not read game memory, inject code, capture the screen, or collect telemetry.
+Qutm does not read game memory or inject code. When you enable automatic layout matching, this fork periodically samples the focused game's window. It processes the pixels locally and discards each frame. See [Visual matching](VISUAL_MATCHING.md) for scope and controls.
 
 ## Other tools
 
@@ -73,16 +78,16 @@ If you need something with a broader feature set, these community tools are wort
 **Requirements:** [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
 
 ```bash
-git clone https://github.com/Vyary/qutm.git
+git clone https://github.com/gxh2932/qutm.git
 cd qutm
-npm install
-npm run tauri dev
+bun install --frozen-lockfile
+bun run tauri dev
 ```
 
 Build a release binary:
 
 ```bash
-npm run tauri build
+bun run tauri build
 ```
 
 ## Contributing

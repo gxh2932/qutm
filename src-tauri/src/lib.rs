@@ -14,6 +14,20 @@ use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader, SeekFrom};
 // tail_file: track Client.txt and emit signals
 // ---------------------------------------------------------------------------
 
+mod visual;
+
+#[tauri::command]
+async fn scan_map() -> Result<Vec<visual::Point>, &'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(visual::linux::scan)
+            .await
+            .map_err(|_| "unavailable")?
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("unsupported")
+}
+
 #[derive(Clone, Serialize)]
 struct AreaInfo {
     level: u32,
@@ -358,6 +372,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            scan_map,
             tail_file,
             os_copy,
             alt_tab,

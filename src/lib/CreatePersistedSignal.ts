@@ -8,7 +8,7 @@ import {
   hydrateTextSlider,
 } from "@/components/Settings/Settings";
 import { hydrateZone } from "@/components/Zone/Zone";
-import { hydrateLayout } from "@/components/Layout/Layout";
+import { hydrateLayout, hydrateVisual } from "@/components/Layout/Layout";
 import { hydratePrice } from "@/components/Price/Price";
 import { hydrateInventory } from "@/components/Inventory/Inventory";
 import { hydrateUpdate } from "@/components/Updater";
@@ -41,6 +41,7 @@ export const HydratePersistedSignals = async () => {
     hydrateUpdate(),
     hydrateZone(),
     hydrateLayout(),
+    hydrateVisual(),
     hydratePrice(),
     hydrateInventory(),
     hydrateSession(),

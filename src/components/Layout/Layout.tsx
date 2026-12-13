@@ -1,8 +1,9 @@
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { error } from "@tauri-apps/plugin-log";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { error, info } from "@tauri-apps/plugin-log";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WidgetBase } from "../WidgetBase";
 import {
+  areaRevision,
   initLayoutTracker,
   layouts,
   layoutZone,
@@ -10,6 +11,11 @@ import {
 } from "./LayoutState";
 import { createPersistedSignal } from "@/lib/CreatePersistedSignal";
 import { dev } from "../Settings/Settings";
+import { invoke } from "@tauri-apps/api/core";
+import { passthrough } from "@/lib/Passthrough";
+import { showOverlay } from "@/lib/ShowOverlay";
+import { Trail, StableMatch, match, oriented, strength, type Point, type Fit } from "./Match";
+import { references } from "./References";
 import { LayoutEditor, LayoutEditorSettings } from "./LayoutEditor";
 
 export const [showLayout, setShowLayout, hydrateLayout] = createPersistedSignal(
@@ -18,19 +24,103 @@ export const [showLayout, setShowLayout, hydrateLayout] = createPersistedSignal(
   true,
 );
 
+export const [visual, setVisual, hydrateVisual] = createPersistedSignal(
+  "visualMatch", false, false,
+);
+
 export const pct = (n: number) => `${n * 100}%`;
 
 export function Layout() {
   const [layoutIndex, setLayoutIndex] = createSignal(0);
   const zoneLayouts = () => layouts[layoutZone()];
-  const layout = () => zoneLayouts()?.[layoutIndex()];
-  const count = () => zoneLayouts()?.length ?? 0;
+  const [manual, setManual] = createSignal(false);
+  const [transform, setTransform] = createSignal(0);
+  const [result, setResult] = createSignal<Fit | undefined>(undefined);
+  const [status, setStatus] = createSignal("Open the Tab map");
+  const baseCount = () => zoneLayouts()?.length ?? 0;
+  const choices = () => {
+    const base = zoneLayouts() ?? [];
+    return dev() ? base : [...base, ...references(layoutZone())];
+  };
+  const count = () => choices().length;
+  const active = () => visual() && !dev() && !manual();
+  const index = () => active() && result() ? result()!.index : layoutIndex();
+  const pose = () => dev() ? 0 : active() ? result()?.transform ?? 0 : transform();
+  const layout = () => {
+    const current = choices()[index()];
+    return current && oriented(current, pose());
+  };
+  let stable = new StableMatch();
+  let trail = new Trail();
+  let revision = 0;
+  const reset = () => {
+    revision++;
+    stable = new StableMatch();
+    trail = new Trail();
+    setManual(false);
+    setLayoutIndex(0);
+    setTransform(0);
+    setResult(undefined);
+    setStatus("Open the Tab map");
+  };
+  createEffect(
+    () => [layoutZone(), areaRevision(), baseCount(), dev(), visual()],
+    () => reset(),
+  );
+
+  const scan = async () => {
+    if (!active() || !showOverlay() || !passthrough() || !count() ||
+        !layoutZone() || layoutZone().endsWith("_town")) return;
+    const epoch = revision;
+    try {
+      const marks = await invoke<Point[]>("scan_map");
+      if (epoch !== revision || !active() || !passthrough() || !showOverlay()) return;
+      const candidate = match(choices(), trail.update(marks));
+      const prev = stable.current;
+      const next = stable.observe(candidate);
+      if (next && (prev?.index !== next.index || prev.transform !== next.transform)) {
+        void info("Visual layout selected with " + next.count + " landmarks");
+      }
+      setResult(next);
+      setStatus(candidate ? "Checking fit…" : marks.length < 2
+        ? "Open Tab · need landmarks" : "Ambiguous · reference only");
+    } catch (e) {
+      if (epoch !== revision) return;
+      stable.observe();
+      setStatus(String(e) === "unfocused" ? "Waiting for game focus"
+        : String(e) === "unsupported" ? "Needs Linux Steam on X11/XWayland"
+        : "Capture unavailable");
+    }
+  };
+
+  const turn = (mirror: boolean) => {
+    revision++;
+    const t = pose();
+    setLayoutIndex(index());
+    setTransform(mirror ? (4 - t % 4) % 4 + (t < 4 ? 4 : 0)
+      : (t + 1) % 4 + (t >= 4 ? 4 : 0));
+    setManual(true);
+  };
+
+  const label = () => {
+    const found = result();
+    if (manual()) return "Manual reference";
+    if (!visual()) return "Reference only";
+    if (layoutZone().endsWith("_town")) return "Town · reference only";
+    if (!found) return status();
+    return strength(found) + " · " + found.count + " landmarks";
+  };
 
   onSettled(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
     initLayoutTracker();
+    const poll = async () => {
+      await scan();
+      if (!disposed) timer = window.setTimeout(poll, 1700);
+    };
+    let timer = window.setTimeout(poll, 900);
 
     getCurrentWindow()
       .onCloseRequested(async () => {
@@ -44,17 +134,20 @@ export function Layout() {
 
     return () => {
       disposed = true;
+      revision++;
+      window.clearTimeout(timer);
       unlisten?.();
       void stopLayoutTracker();
     };
   });
 
   const step = (delta: number) => {
-    const n = count();
-    setLayoutIndex((s) => {
-      if (s + delta < 0 || s + delta >= n) return s;
-      return s + delta;
-    });
+    const next = index() + delta;
+    if (next < 0 || next >= count()) return;
+    revision++;
+    setLayoutIndex(next);
+    if (!dev()) setManual(true);
+    setTransform(0);
   };
 
   return (
@@ -145,7 +238,33 @@ export function Layout() {
             <LayoutEditorSettings />
           </Show>
 
-          <Show when={count() > 1}>
+          <Show when={!dev()}>
+            <div class="flex items-center justify-center gap-1.5 text-[11px] font-medium text-white/90">
+              <span class={["size-1.5 rounded-full", {
+                "bg-success": active() && (result()?.count ?? 0) >= 3,
+                "bg-warning": active() && (result()?.count ?? 0) < 3,
+                "bg-base-content/60": !active(),
+              }]} />
+              {label()}
+              <Show when={index() >= baseCount()}> · T{index() - baseCount() + 1}</Show>
+            </div>
+            <Show when={!passthrough()}>
+              <div class="flex justify-center gap-1">
+                <button type="button" class="btn btn-xs btn-soft"
+                  title="Analyze visible PoE 2 map icons locally while the game is focused"
+                  onClick={() => { if (manual() && visual()) reset(); else void setVisual(!visual()); }}>
+                  {manual() && visual() ? "Resume auto" : visual() ? "Stop auto" : "Start auto"}
+                </button>
+                <button type="button" class="btn btn-xs btn-soft" onClick={() => turn(false)}>Rotate</button>
+                <button type="button" class="btn btn-xs btn-soft" onClick={() => turn(true)}>Mirror</button>
+              </div>
+              <p class="text-center text-[10px] text-base-content/75">
+                {visual() ? "Local game-window matching · estimates only" : "Auto uses visible Steam window pixels"}
+              </p>
+            </Show>
+          </Show>
+
+          <Show when={count() > 1 && !passthrough()}>
             <div
               id="layout-changer"
               class="mx-auto flex items-center gap-1 rounded-full bg-base-200/50 p-0.5 ring-1 ring-inset ring-base-content/15"
@@ -159,7 +278,7 @@ export function Layout() {
                 <Chevron dir="left" />
               </button>
               <span class="min-w-10 text-center text-[11px] font-medium tabular-nums text-base-content/80 select-none">
-                {layoutIndex() + 1} / {count()}
+                {index() + 1} / {count()}
               </span>
               <button
                 type="button"

@@ -35,6 +35,8 @@ type Layouts = Record<string, ZoneLayout[]>;
 export const [layouts, setLayouts] = createStore<Layouts>({});
 export const [layoutZone, setLayoutZone] = createSignal("");
 
+// A new instance may reuse the previous zone code.
+export const [areaRevision, nextRevision] = createSignal(0);
 let listening: Promise<() => void> | undefined;
 let loadingLayouts: Promise<void> | undefined;
 
@@ -42,6 +44,7 @@ export const initLayoutTracker = () => {
   loadLayouts();
 
   listening ??= listen<AreaEntered>("area-entered", (e) => {
+    nextRevision((n) => n + 1);
     if (!e.payload.code.toLowerCase().includes("hideout")) {
       setLayoutZone(() => e.payload.code);
     }
